@@ -20,7 +20,29 @@ function setup() {
   stroke('black');
   strokeWeight(0); //CONTROLLED BY TRLS_A
   frameRate(frame_rate); //CONTROLLED BY TRLS_H
-  activate_trellis();
+
+  // Ask the user to connect the physical Trellis (user gesture required)
+  document.getElementById('btn_connect').addEventListener('click', async () => {
+    try {
+      await trellis.connect();
+      hide_trellis_prompt();
+      activate_trellis();
+    } catch(e) {
+      console.log('Serial connect failed:', e);
+      hide_trellis_prompt();
+      setup_callbacks();
+    }
+  });
+
+  document.getElementById('btn_dismiss').addEventListener('click', () => {
+    hide_trellis_prompt();
+    setup_callbacks();
+  });
+}
+
+
+function hide_trellis_prompt() {
+  document.getElementById('trellis_prompt').style.display = 'none';
 }
 
 
@@ -59,7 +81,29 @@ function keyTyped() {
 
 
 function activate_trellis() {
-  // ROW A: CONTROL STROKE
+  // --- LED config (serial → physical Trellis) ---
+
+  // ROW A: stroke weight radio (cols 1-8 → weights 0-7)
+  trellis.config_family('stroke', {
+    cells: [['a','1'],['a','2'],['a','3'],['a','4'],['a','5'],['a','6'],['a','7'],['a','8']],
+    onColor: [255, 150, 0],
+    offDimmer: 15
+  });
+
+  // ROW H: frame rate radio (cols 1-8 → rates 0,2,4,6,8,10,12,14)
+  trellis.config_family('speed', {
+    cells: [['h','1'],['h','2'],['h','3'],['h','4'],['h','5'],['h','6'],['h','7'],['h','8']],
+    onColor: [0, 255, 255],
+    offDimmer: 15
+  });
+
+  // --- Sketch-side callbacks (keyboard → p5 state) ---
+  setup_callbacks();
+}
+
+
+function setup_callbacks() {
+  // ROW A: stroke weight
   for(let col=0; col<8; col++){
     trellis.on_press('a', `${col+1}`, (key, k_evt) => {
       if(k_evt === 'DOWN') {
@@ -68,8 +112,7 @@ function activate_trellis() {
     });
   }
 
-
-  // ROW H: CONTROL SPEED
+  // ROW H: frame rate
   for(let col=0; col<8; col++){
     trellis.on_press('h', `${col+1}`, (key, k_evt) => {
       if(k_evt === 'DOWN') {

@@ -7,6 +7,12 @@ let callbacks = {
   'all': (key, key_event) => {console.log(`KEY ${key} WAS ${key_event}`);}
 };
 
+// --- Serial connection to physical Trellis ---
+let port, writer;
+
+// Local mirror of family configs: name → { cells, onColor, offColor, offDimmer }
+let familyConfig = {};
+
 //TODO: Maybe in the furute we should init this with the size
 let trellis = {
   a: Array(8).fill(false),
@@ -61,6 +67,59 @@ let process_callbacks = (key, key_event) => {
 }
 
 
+// --- Serial helpers ---
+
+const sendSerial = (line) => {
+  if (writer) {
+    writer.write(new TextEncoder().encode(line + '\n'));
+  }
+};
+
+
+// --- Public API ---
+
+let connect = async () => {
+  port = await navigator.serial.requestPort();
+  await port.open({ baudRate: 115200 });
+  writer = port.writable.getWriter();
+  return true;
+};
+
+let config_cell = (row, col, opts = {}) => {
+  const onRgb = (opts.onColor || [255, 255, 255]).join(',');
+  let offRgb = '0,0,0';
+  if (opts.offColor) {
+    offRgb = opts.offColor.join(',');
+  } else if (opts.offDimmer !== undefined) {
+    offRgb = (opts.onColor || [255, 255, 255])
+      .map(c => Math.round(c * opts.offDimmer / 100)).join(',');
+  }
+  sendSerial(`CFG ${row}${col} ${opts.type || 'blink'} ${onRgb} ${offRgb}`);
+};
+
+let config_family = (name, opts = {}) => {
+  familyConfig[name] = opts;
+
+  // Configure each cell individually first
+  opts.cells.forEach(([r, c]) => {
+    config_cell(r, c, {
+      type: 'blink',
+      onColor: opts.onColor,
+      offColor: opts.offColor,
+      offDimmer: opts.offDimmer
+    });
+  });
+
+  // Then group them as a radio family
+  const cellStr = opts.cells.map(([r, c]) => `${r}${c}`).join(' ');
+  sendSerial(`FAM ${name} ${cellStr}`);
+};
+
+let set_cell = (row, col, state) => {
+  sendSerial(`SET ${row}${col} ${state ? '1' : '0'}`);
+};
+
+
 let on_press = (row, column, callback) => {
   if((!row && !column) || (!callback || typeof callback !== 'function')) {
     console.err(`Incorrect parameters to setup a trellis press event: {ROW: ${row}, COL: ${column}}`);
@@ -77,4 +136,4 @@ let on_press = (row, column, callback) => {
   return true;
 }
 
-export {process_char, on_press};
+export {process_char, on_press, connect, config_cell, config_family, set_cell};
