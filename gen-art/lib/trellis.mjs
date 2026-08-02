@@ -82,7 +82,31 @@ let connect = async () => {
   port = await navigator.serial.requestPort();
   await port.open({ baudRate: 115200 });
   writer = port.writable.getWriter();
+  startReader();
   return true;
+};
+
+// Read + log whatever the device echoes back (debug channel)
+let startReader = () => {
+  const reader = port.readable.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  (async () => {
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf('\n')) >= 0) {
+          console.log('[trellis]', buf.slice(0, nl));
+          buf = buf.slice(nl + 1);
+        }
+      }
+    } catch (e) {
+      console.log('[trellis] reader closed', e);
+    }
+  })();
 };
 
 let config_cell = (row, col, opts = {}) => {
@@ -101,17 +125,30 @@ let config_family = (name, opts = {}) => {
   familyConfig[name] = opts;
 
   // Configure each cell individually first
-  opts.cells.forEach(([r, c]) => {
-    config_cell(r, c, {
-      type: 'blink',
-      onColor: opts.onColor,
-      offColor: opts.offColor,
-      offDimmer: opts.offDimmer
-    });
+  opts.cells.forEach(cell => {
+    if (Array.isArray(cell)) {
+      // ['g', '1'] — plain cell, uses family colors
+      config_cell(cell[0], cell[1], {
+        type: 'blink',
+        onColor: opts.onColor,
+        offColor: opts.offColor,
+        offDimmer: opts.offDimmer
+      });
+    } else {
+      // { row, col, onColor?, offColor?, offDimmer? } — per-cell overrides
+      config_cell(cell.row, cell.col, {
+        type: 'blink',
+        onColor: cell.onColor || opts.onColor,
+        offColor: cell.offColor || opts.offColor,
+        offDimmer: cell.offDimmer !== undefined ? cell.offDimmer : opts.offDimmer
+      });
+    }
   });
 
   // Then group them as a radio family
-  const cellStr = opts.cells.map(([r, c]) => `${r}${c}`).join(' ');
+  const cellStr = opts.cells
+    .map(c => Array.isArray(c) ? `${c[0]}${c[1]}` : `${c.row}${c.col}`)
+    .join(' ');
   sendSerial(`FAM ${name} ${cellStr}`);
 };
 
